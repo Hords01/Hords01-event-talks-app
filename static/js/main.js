@@ -5,6 +5,8 @@ let currentSearchQuery = '';
 let selectedUpdateItem = null;
 
 // DOM Elements
+const themeToggleInput = document.getElementById('theme-toggle-input');
+const exportCsvBtn = document.getElementById('export-csv-btn');
 const refreshBtn = document.getElementById('refresh-btn');
 const refreshIcon = document.getElementById('refresh-icon');
 const searchInput = document.getElementById('search-input');
@@ -39,11 +41,25 @@ const modalTweetBtn = document.getElementById('modal-tweet-btn');
 // Application Core Initialization
 // ==========================================================================
 document.addEventListener('DOMContentLoaded', () => {
+    if (localStorage.getItem('theme') === 'light') {
+        document.body.classList.add('light-mode');
+        themeToggleInput.checked = true;
+    }
     fetchReleases();
     setupEventListeners();
 });
 
 function setupEventListeners() {
+    // Theme toggle
+    themeToggleInput.addEventListener('change', () => {
+        const isLight = themeToggleInput.checked;
+        document.body.classList.toggle('light-mode', isLight);
+        localStorage.setItem('theme', isLight ? 'light' : 'dark');
+    });
+
+    // Export CSV
+    exportCsvBtn.addEventListener('click', exportToCSV);
+
     // Refresh action
     refreshBtn.addEventListener('click', () => fetchReleases(true));
     
@@ -88,6 +104,11 @@ function setupEventListeners() {
     modalCloseBtn.addEventListener('click', closeTweetModal);
     tweetModal.addEventListener('click', (e) => {
         if (e.target === tweetModal) closeTweetModal();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !tweetModal.classList.contains('hidden')) {
+            closeTweetModal();
+        }
     });
 
     // Template Chip Selection
@@ -301,6 +322,9 @@ function createReleaseCard(item, date, releaseLink) {
                 <a href="${linkAnchor}" target="_blank" rel="noopener noreferrer" class="action-btn" title="View Source docs">
                     <i class="fa-solid fa-arrow-up-right-from-square"></i>
                 </a>
+                <button class="action-btn copy-btn" title="Copy to clipboard">
+                    <i class="fa-regular fa-copy"></i>
+                </button>
                 <button class="action-btn tweet-btn" title="Tweet this update">
                     <i class="fa-brands fa-x-twitter"></i>
                 </button>
@@ -311,10 +335,20 @@ function createReleaseCard(item, date, releaseLink) {
         </div>
     `;
     
+    // Add copy handler
+    const copyBtn = card.querySelector('.copy-btn');
+    copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(item.plain_text).then(() => {
+            showToast('Copied to clipboard!', 'success');
+        }).catch(() => {
+            showToast('Failed to copy. Please try again.', 'error');
+        });
+    });
+
     // Add tweet handler
     const tweetBtn = card.querySelector('.tweet-btn');
     tweetBtn.addEventListener('click', () => openTweetModal(item, date, linkAnchor));
-    
+
     return card;
 }
 
@@ -332,6 +366,65 @@ function getCategoryIcon(type) {
     if (t.includes('change') || t.includes('update')) return 'fa-solid fa-code-compare';
     if (t.includes('deprecation') || t.includes('deprecated')) return 'fa-solid fa-triangle-exclamation';
     return 'fa-solid fa-info-circle';
+}
+
+// ==========================================================================
+// CSV Export
+// ==========================================================================
+function getFilteredReleases() {
+    const result = [];
+    releasesData.forEach(entry => {
+        const filteredItems = entry.items.filter(item => {
+            const type = item.type.toLowerCase();
+            let categoryMatch = false;
+            if (currentCategoryFilter === 'all') {
+                categoryMatch = true;
+            } else if (currentCategoryFilter === 'feature' && (type.includes('feature') || type.includes('new'))) {
+                categoryMatch = true;
+            } else if (currentCategoryFilter === 'change' && (type.includes('change') || type.includes('update'))) {
+                categoryMatch = true;
+            } else if (currentCategoryFilter === 'deprecation' && (type.includes('deprecation') || type.includes('deprecated'))) {
+                categoryMatch = true;
+            }
+            if (!categoryMatch) return false;
+            if (currentSearchQuery) {
+                const textMatch = item.plain_text.toLowerCase().includes(currentSearchQuery);
+                const typeMatch = item.type.toLowerCase().includes(currentSearchQuery);
+                const dateMatch = entry.date.toLowerCase().includes(currentSearchQuery);
+                return textMatch || typeMatch || dateMatch;
+            }
+            return true;
+        });
+        filteredItems.forEach(item => result.push({ date: entry.date, link: entry.link, item }));
+    });
+    return result;
+}
+
+function exportToCSV() {
+    const filtered = getFilteredReleases();
+    if (filtered.length === 0) {
+        showToast('No data to export.', 'error');
+        return;
+    }
+
+    const escape = (str) => `"${String(str).replace(/"/g, '""')}"`;
+    const headers = ['Date', 'Type', 'Content', 'Link'];
+    const rows = filtered.map(({ date, link, item }) =>
+        [escape(date), escape(item.type), escape(item.plain_text), escape(link)].join(',')
+    );
+
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bigquery-releases-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    showToast(`Exported ${filtered.length} item${filtered.length === 1 ? '' : 's'} to CSV.`, 'success');
 }
 
 // ==========================================================================
