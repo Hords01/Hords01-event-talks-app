@@ -110,6 +110,11 @@ function setupEventListeners() {
             closeTweetModal();
         }
     });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !tweetModal.classList.contains('hidden')) {
+            closeTweetModal();
+        }
+    });
 
     // Template Chip Selection
     templateChips.forEach(chip => {
